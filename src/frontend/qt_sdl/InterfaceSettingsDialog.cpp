@@ -42,6 +42,7 @@ InterfaceSettingsDialog::InterfaceSettingsDialog(QWidget* parent) : QDialog(pare
     ui->cbMuteFastForward->setChecked(cfg.GetBool("MuteFastForward"));
     ui->spinTargetFPS->setValue(cfg.GetDouble("TargetFPS"));
     ui->spinFFW->setValue(cfg.GetDouble("FastForwardFPS"));
+    ui->spinFFSkip->setValue(cfg.GetInt("FastForwardFrameskip"));
     ui->spinSlow->setValue(cfg.GetDouble("SlowmoFPS"));
 
     const QList<QString> themeKeys = QStyleFactory::keys();
@@ -90,7 +91,7 @@ void InterfaceSettingsDialog::on_pb3x_clicked()
 
 void InterfaceSettingsDialog::on_pbMAX_clicked()
 {
-    ui->spinFFW->setValue(1000.0);
+    ui->spinFFW->setValue(10000.0);
 }
 
 void InterfaceSettingsDialog::on_pbHalf_clicked()
@@ -128,6 +129,8 @@ void InterfaceSettingsDialog::done(int r)
         val = ui->spinFFW->value();
         if (val == 0.0) cfg.SetDouble("FastForwardFPS", 0.0001);
         else cfg.SetDouble("FastForwardFPS", val);
+
+        cfg.SetInt("FastForwardFrameskip", ui->spinFFSkip->value());
         
         val = ui->spinSlow->value();
         if (val == 0.0) cfg.SetDouble("SlowmoFPS", 0.0001);

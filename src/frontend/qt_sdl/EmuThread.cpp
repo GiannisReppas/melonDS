@@ -147,6 +147,7 @@ void EmuThread::run()
 
     bool fastforward = false;
     bool slowmo = false;
+    double measuredFPS = 60.0; // emulated frames per second, updated every 30 frames
     emuInstance->fastForwardToggled = false;
     emuInstance->slowmoToggled = false;
 
@@ -299,6 +300,23 @@ void EmuThread::run()
             emuInstance->syncRTC();
 
 
+            // frameskip while fast-forwarding: the game still runs every frame,
+            // but only some of them get rendered, which frees up CPU time
+            {
+                int frameskip = 0;
+                if (fastforward && !slowmo)
+                {
+                    frameskip = emuInstance->fastForwardFrameskip;
+                    if (frameskip < 0)
+                    {
+                        // auto: render roughly 60 frames per second (the display can't show more)
+                        frameskip = (int)(measuredFPS / 60.0) - 1;
+                        frameskip = std::clamp(frameskip, 1, 15);
+                    }
+                }
+                emuInstance->nds->GPU.SetFrameSkip(frameskip);
+            }
+
             // emulate
             u32 nlines;
             if (emuInstance->nds->GPU.GetRenderer().NeedsShaderCompile())
@@ -320,14 +338,17 @@ void EmuThread::run()
             if (emuInstance->firmwareSave)
                 emuInstance->firmwareSave->CheckFlush();
 
-            emuInstance->drawScreen();
+            // no need to present a frame that was skipped (the picture didn't change)
+            bool frameskipped = emuInstance->nds->GPU.LastFrameSkipped();
+            if (!frameskipped)
+                emuInstance->drawScreen();
 
 #ifdef MELONCAP
             MelonCap::Update();
 #endif // MELONCAP
 
             winUpdateCount++;
-            if (winUpdateCount >= winUpdateFreq && !useOpenGL)
+            if (winUpdateCount >= winUpdateFreq && !useOpenGL && !frameskipped)
             {
                 emit windowUpdate();
                 winUpdateCount = 0;
@@ -381,7 +402,8 @@ void EmuThread::run()
 
             double frametimeStep = nlines / (emuInstance->curFPS * 263.0);
 
-            if (frametimeStep < 0.001) frametimeStep = 0.001;
+            // allow up to 10000 FPS (was 1000), so that fast-forward isn't capped in light scenes
+            if (frametimeStep < 0.0001) frametimeStep = 0.0001;
 
             if (emuInstance->doLimitFPS)
             {
@@ -413,6 +435,7 @@ void EmuThread::run()
 
                 u32 fps = round(nframes / dt);
                 nframes = 0;
+                measuredFPS = fps;
 
                 float fpstarget = 1.0/frametimeStep;
 
@@ -421,7 +444,7 @@ void EmuThread::run()
                     winUpdateFreq = 1;
                     
                 double actualfps = (59.8261 * 263.0) / nlines;
-                snprintf(melontitle, sizeof(melontitle), "[%d/%.0f] melonDS " MELONDS_VERSION, fps, actualfps);
+                snprintf(melontitle, sizeof(melontitle), "[%d/%.0f] melonDS " MELONDS_VERSION " turbo", fps, actualfps);
                 changeWindowTitle(melontitle);
             }
         }
@@ -434,7 +457,7 @@ void EmuThread::run()
 
             emit windowUpdate();
 
-            snprintf(melontitle, sizeof(melontitle), "melonDS " MELONDS_VERSION);
+            snprintf(melontitle, sizeof(melontitle), "melonDS " MELONDS_VERSION " turbo");
             changeWindowTitle(melontitle);
 
             SDL_Delay(75);

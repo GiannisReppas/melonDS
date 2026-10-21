@@ -593,6 +593,23 @@ public:
 
     void Restart3DFrame() noexcept;
 
+    /*
+        Frameskip (used to speed up fast-forward)
+
+        When set to N > 0, only one frame out of every N+1 is actually rendered.
+        The emulated hardware keeps running exactly as usual (VCount, IRQs, DMA,
+        geometry engine...); only the 2D/3D renderers are bypassed for skipped
+        frames, so game logic is not affected.
+
+        Frames that use display capture or the display FIFO are always rendered,
+        and skipping stays disabled for a short while after such a frame, since
+        games read those results back.
+    */
+    void SetFrameSkip(int skip) noexcept { FrameSkip = (skip < 0) ? 0 : skip; }
+    int GetFrameSkip() const noexcept { return FrameSkip; }
+    // true if the last completed frame was skipped (the front framebuffer did not change)
+    bool LastFrameSkipped() const noexcept { return LastFrameWasSkipped; }
+
     void DisplayFIFO(u32 x) noexcept;
 
     void SetDispStat(u32 cpu, u16 val, u16 mask) noexcept;
@@ -801,6 +818,20 @@ private:
     u16 NextVCount = 0;
 
     bool RunFIFO = false;
+
+    // frameskip state (not part of savestates: it only affects rendering)
+    int FrameSkip = 0;              // number of frames to skip between rendered frames (0 = off)
+    int FrameSkipCounter = 0;
+    int FrameSkipCooldown = 0;      // frames left before skipping is allowed again (after capture/FIFO use)
+    bool SkipCurFrame = false;      // the current frame is not being rendered
+    bool SkipNextFrame = false;     // the next frame will not be rendered (its 3D render was not started)
+    bool Skipped3DRender = false;   // a 3D render was skipped since the last one we ran
+    bool LastFrameWasSkipped = false;
+    bool FrameUsedCapture = false;
+
+    void ResetFrameSkipState() noexcept;
+    bool DecideSkipNextFrame() noexcept;
+    void Start3DRenderingForFrame() noexcept;
 
     u16 VMatch[2] {};
 

@@ -111,6 +111,8 @@ EmuInstance::EmuInstance(int inst) : deleting(false),
     }
     else fastForwardFPS = val;
 
+    fastForwardFrameskip = globalCfg.GetInt("FastForwardFrameskip");
+
     val = globalCfg.GetDouble("SlowmoFPS");
     if (val == 0.0)
     {

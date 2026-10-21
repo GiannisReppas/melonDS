@@ -221,7 +221,7 @@ MainWindow::MainWindow(int id, EmuInstance* inst, QWidget* parent) :
 
     showOSD = windowCfg.GetBool("ShowOSD");
 
-    setWindowTitle("melonDS " MELONDS_VERSION);
+    setWindowTitle("melonDS " MELONDS_VERSION " turbo");
     setAttribute(Qt::WA_DeleteOnClose);
     setAcceptDrops(true);
     setFocusPolicy(Qt::ClickFocus);
@@ -1994,6 +1994,7 @@ void MainWindow::onUpdateInterfaceSettings()
     pauseOnLostFocus = globalCfg.GetBool("PauseLostFocus");
     emuInstance->targetFPS = globalCfg.GetDouble("TargetFPS");
     emuInstance->fastForwardFPS = globalCfg.GetDouble("FastForwardFPS");
+    emuInstance->fastForwardFrameskip = globalCfg.GetInt("FastForwardFrameskip");
     emuInstance->slowmoFPS = globalCfg.GetDouble("SlowmoFPS");
     panel->setMouseHide(globalCfg.GetBool("Mouse.Hide"),
                         globalCfg.GetInt("Mouse.HideSeconds")*1000);

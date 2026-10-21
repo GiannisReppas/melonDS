@@ -195,6 +195,20 @@ void GPU::Reset() noexcept
 
     OAMDirty = 0x3;
     PaletteDirty = 0x5F;
+
+    ResetFrameSkipState();
+}
+
+void GPU::ResetFrameSkipState() noexcept
+{
+    // note: FrameSkip itself is a setting and is kept
+    FrameSkipCounter = 0;
+    FrameSkipCooldown = 0;
+    SkipCurFrame = false;
+    SkipNextFrame = false;
+    Skipped3DRender = false;
+    LastFrameWasSkipped = false;
+    FrameUsedCapture = false;
 }
 
 void GPU::Stop() noexcept
@@ -309,6 +323,13 @@ void GPU::DoSavestate(Savestate* file) noexcept
     }
 
     Rend->PostSavestate();
+
+    // PostSavestate() may (re)start a 3D render for the upcoming frame,
+    // so make sure that frame gets drawn and consumes it
+    SkipCurFrame = false;
+    SkipNextFrame = false;
+    Skipped3DRender = false;
+    GPU3D.RenderFrameIdentical = false;
 }
 
 
@@ -341,6 +362,8 @@ void GPU::SetRenderer(std::unique_ptr<Renderer>&& renderer) noexcept
     ResetVRAMCache();
     OAMDirty = 0x3;
     PaletteDirty = 0x5F;
+
+    ResetFrameSkipState();
 }
 
 
@@ -1134,8 +1157,55 @@ void GPU::StartFrame() noexcept
     // * if we have display FIFO DMA
     RunFIFO = UsesDisplayFIFO() || NDS.DMAsInMode(0, 0x04);
 
+    // frameskip: whether this frame is rendered was decided during the previous frame
+    // (at VCount=215, when its 3D render would have been started)
+    SkipCurFrame = SkipNextFrame;
+    FrameUsedCapture = false;
+    if (SkipCurFrame && (RunFIFO || (CaptureCnt & (1<<31))))
+    {
+        // this frame uses display capture or the display FIFO, so it has to be rendered after all.
+        // its 3D render wasn't started, so do it now (the geometry data is the same),
+        // along with the sprites for line 0 which would have been prepared at VCount=262
+        SkipCurFrame = false;
+        SkipNextFrame = false;
+        Start3DRenderingForFrame();
+        Rend->DrawSprites(0);
+    }
+
     TotalScanlines = 0;
     StartScanline(0);
+}
+
+bool GPU::DecideSkipNextFrame() noexcept
+{
+    if ((FrameSkip <= 0) || (FrameSkipCooldown > 0) || FrameUsedCapture || RunFIFO)
+    {
+        FrameSkipCounter = 0;
+        return false;
+    }
+
+    if (FrameSkipCounter >= FrameSkip)
+    {
+        // render this one
+        FrameSkipCounter = 0;
+        return false;
+    }
+
+    FrameSkipCounter++;
+    return true;
+}
+
+void GPU::Start3DRenderingForFrame() noexcept
+{
+    if (Skipped3DRender)
+    {
+        // the 3D renderer's last output is older than the previous frame,
+        // so it must not reuse it even if the scene didn't change since
+        GPU3D.RenderFrameIdentical = false;
+        Skipped3DRender = false;
+    }
+
+    Rend->Start3DRendering();
 }
 
 void GPU::StartHBlank(u32 line) noexcept
@@ -1153,21 +1223,31 @@ void GPU::StartHBlank(u32 line) noexcept
     {
         // draw
         // note: this should start 48 cycles after the scanline start
-        if (line < 192)
-            Rend->DrawScanline(line);
-        if (line < 191)
-            Rend->DrawSprites(line+1);
+        if (!SkipCurFrame)
+        {
+            if (line < 192)
+                Rend->DrawScanline(line);
+            if (line < 191)
+                Rend->DrawSprites(line+1);
+        }
 
         NDS.CheckDMAs(0, 0x02);
     }
     else if (VCount == 215)
     {
-        Rend->Start3DRendering();
+        // the 3D render started here is displayed during the next frame,
+        // so this is where we decide whether the next frame will be rendered
+        SkipNextFrame = DecideSkipNextFrame();
+        if (SkipNextFrame)
+            Skipped3DRender = true;
+        else
+            Start3DRenderingForFrame();
     }
     else if (VCount == 262)
     {
         // sprites are pre-rendered one scanline in advance
-        Rend->DrawSprites(0);
+        if (!SkipNextFrame)
+            Rend->DrawSprites(0);
     }
 
     GPU2D_A.UpdateRegistersPostDraw(resetregs);
@@ -1184,12 +1264,30 @@ void GPU::StartHBlank(u32 line) noexcept
 
 void GPU::FinishFrame(u32 lines) noexcept
 {
-    Rend->SwapBuffers();
+    // a skipped frame leaves the previous picture on screen
+    if (!SkipCurFrame)
+        Rend->SwapBuffers();
+    LastFrameWasSkipped = SkipCurFrame;
+
+    // games read back display capture / display FIFO results,
+    // so stop skipping for a while after they were used
+    if (FrameUsedCapture || RunFIFO)
+        FrameSkipCooldown = 60;
+    else if (FrameSkipCooldown > 0)
+        FrameSkipCooldown--;
 
     TotalScanlines = lines;
 
     if (GPU3D.AbortFrame)
     {
+        // the 3D render gets restarted for the next frame, so that frame must be drawn
+        SkipNextFrame = false;
+        if (Skipped3DRender)
+        {
+            GPU3D.RenderFrameIdentical = false;
+            Skipped3DRender = false;
+        }
+
         Rend->Restart3DRendering();
         GPU3D.AbortFrame = false;
     }
@@ -1264,6 +1362,7 @@ void GPU::StartScanline(u32 line) noexcept
         if (CaptureCnt & (1<<31))
         {
             CaptureEnable = true;
+            FrameUsedCapture = true;
             CheckCaptureStart();
         }
     }
@@ -1286,7 +1385,9 @@ void GPU::StartScanline(u32 line) noexcept
         // texture memory anyway and only update it before the start
         // of the next frame.
         // So we can give the rasteriser a bit more headroom
-        Rend->Finish3DRendering();
+        // (if this frame is skipped, no 3D render was started for it)
+        if (!SkipCurFrame)
+            Rend->Finish3DRendering();
 
         DispStat[0] |= (1<<0);
         DispStat[1] |= (1<<0);
@@ -1298,7 +1399,8 @@ void GPU::StartScanline(u32 line) noexcept
 
         GPU3D.VBlank();
 
-        Rend->VBlank();
+        if (!SkipCurFrame)
+            Rend->VBlank();
 
         if (CaptureEnable)
         {
@@ -1340,6 +1442,15 @@ void GPU::StartScanline(u32 line) noexcept
 
 void GPU::Restart3DFrame() noexcept
 {
+    // a 3D render is being started, make sure it gets consumed
+    SkipCurFrame = false;
+    SkipNextFrame = false;
+    if (Skipped3DRender)
+    {
+        GPU3D.RenderFrameIdentical = false;
+        Skipped3DRender = false;
+    }
+
     Rend->Restart3DRendering();
 }
 

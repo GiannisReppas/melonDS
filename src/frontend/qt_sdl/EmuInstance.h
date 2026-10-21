@@ -301,6 +301,7 @@ public:
     double curFPS;
     double targetFPS;
     double fastForwardFPS;
+    int fastForwardFrameskip; // -1 = auto
     double slowmoFPS;
     bool fastForwardToggled;
     bool slowmoToggled;

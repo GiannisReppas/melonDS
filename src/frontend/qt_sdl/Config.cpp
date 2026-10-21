@@ -49,7 +49,9 @@ toml::value RootTable;
 DefaultList<int> DefaultInts =
 {
     {"Instance*.Keyboard", -1},
+    {"Instance*.Keyboard.HK_FastForward", 0x20}, // Space (Qt::Key_Space), like most GBA emulators
     {"Instance*.Joystick", -1},
+    {"FastForwardFrameskip", -1}, // -1 = auto, 0 = off, N = skip N frames after each rendered frame
     {"Instance*.Window*.Width", 256},
     {"Instance*.Window*.Height", 384},
     {"Screen.VSyncInterval", 1},
@@ -91,6 +93,7 @@ RangeList IntRanges =
     {"Instance*.Window*.ScreenAspectBot", {0, AspectRatiosNum-1}},
     {"MP.AudioMode", {0, 2}},
     {"LAN.HostNumPlayers", {2, 16}},
+    {"FastForwardFrameskip", {-1, 30}},
 };
 
 DefaultList<bool> DefaultBools =
@@ -104,6 +107,7 @@ DefaultList<bool> DefaultBools =
     {"Instance*.DS.Battery.LevelOkay", true},
     {"Instance*.DSi.Battery.Charging", true},
 #ifdef JIT_ENABLED
+    {"JIT.Enable", true}, // the JIT recompiler is by far the biggest speed boost
     {"JIT.BranchOptimisations", true},
     {"JIT.LiteralOptimisations", true},
 #ifndef __APPLE__

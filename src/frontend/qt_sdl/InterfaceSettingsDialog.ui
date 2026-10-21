@@ -214,10 +214,43 @@
            <double>0.000100000000000</double>
           </property>
           <property name="maximum">
-           <double>1000.000000000000000</double>
+           <double>10000.000000000000000</double>
           </property>
           <property name="value">
            <double>1000.000000000000000</double>
+          </property>
+         </widget>
+        </item>
+        <item row="3" column="0">
+         <widget class="QLabel" name="labelFFSkip">
+          <property name="text">
+           <string>FF frameskip</string>
+          </property>
+          <property name="buddy">
+           <cstring>spinFFSkip</cstring>
+          </property>
+         </widget>
+        </item>
+        <item row="3" column="1">
+         <widget class="QSpinBox" name="spinFFSkip">
+          <property name="toolTip">
+           <string>While fast-forwarding, only render one frame out of every N+1. The game itself still runs every frame.
+Auto renders about 60 frames per second and skips the rest. 0 turns frameskip off.</string>
+          </property>
+          <property name="specialValueText">
+           <string>Auto</string>
+          </property>
+          <property name="suffix">
+           <string> frames</string>
+          </property>
+          <property name="minimum">
+           <number>-1</number>
+          </property>
+          <property name="maximum">
+           <number>30</number>
+          </property>
+          <property name="value">
+           <number>-1</number>
           </property>
          </widget>
         </item>
