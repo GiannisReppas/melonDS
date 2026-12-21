@@ -301,16 +301,23 @@ void EmuThread::run()
 
 
             // frameskip while fast-forwarding: the game still runs every frame,
-            // but only some of them get rendered, which frees up CPU time
+            // but only some of them get rendered, which frees up CPU time.
+            // also used at normal speed when the target FPS is set above normal speed
+            // (e.g. Target FPS = 300 for a permanent 5x speedup)
             {
                 int frameskip = 0;
-                if (fastforward && !slowmo)
+                bool turbospeed = fastforward ||
+                                  (emuInstance->doLimitFPS && emuInstance->targetFPS > 75.0);
+                if (turbospeed && !slowmo)
                 {
                     frameskip = emuInstance->fastForwardFrameskip;
                     if (frameskip < 0)
                     {
                         // auto: render roughly 60 frames per second (the display can't show more)
-                        frameskip = (int)(measuredFPS / 60.0) - 1;
+                        // fast-forward has no fixed speed, so go by the measured speed;
+                        // a raised target FPS is known in advance, so go by that
+                        double speed = fastforward ? measuredFPS : emuInstance->targetFPS;
+                        frameskip = (int)round(speed / 60.0) - 1;
                         frameskip = std::clamp(frameskip, 1, 15);
                     }
                 }
